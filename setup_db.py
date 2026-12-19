@@ -44,7 +44,7 @@ def setup():
         permission = {"action": action, "resource": {
             "type": "buckets", "id": bucket["id"], "orgID": bucket["orgID"]}}
         auth = api("authorizations", {"orgID": bucket["orgID"],
-                   "description": "DiscLine " + action, "permissions": [permission]}, admin)
+                   "description": "PenLab " + action, "permissions": [permission]}, admin)
         path.write_text(auth["token"])
         path.chmod(0o644)  # Only this token's subvolume is mounted in its client.
     print("InfluxDB factory bucket and scoped clients ready")
