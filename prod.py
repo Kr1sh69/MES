@@ -1,249 +1,161 @@
-"""
-ballpen_production_line.py
-==========================
-A teaching example: simulate a ball-pen production line in Python.
-
-Concepts demonstrated:
-- Dataclasses for plain data (components, pens)
-- Enums for fixed sets of states
-- Abstract base classes (ABCs) for a common station interface
-- Composition: a ProductionLine is built from Stations
-- Queues to pass work between stations
-- Simple statistics / quality control with randomness
-"""
-
-from __future__ import annotations
-
+"""FIFO work order. Each step attempts one part per empty bin."""
+import argparse
 import random
-from abc import ABC, abstractmethod
 from collections import deque
-from dataclasses import dataclass, field
-from enum import Enum, auto
-from typing import Deque, List, Optional
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+
+from finish import finish
+
+COMPONENT_NAMES = ("barrel", "tip", "cartridge", "cap", "spring")
 
 
-# ---------------------------------------------------------------------------
-# 1. Domain model: what *is* a ball pen?
-# ---------------------------------------------------------------------------
-
-class Quality(Enum):
-    """Quality grade assigned by inspection stations."""
-    OK = auto()
-    DEFECTIVE = auto()
-
-
-@dataclass
+@dataclass(frozen=True)
 class Component:
-    """A generic part that goes into a pen (barrel, tip, cartridge, cap)."""
     name: str
-    serial: int
-    quality: Quality = Quality.OK
+    serial: str
+    lot: str
+    batch_date: date
+    color: str
+    defective: bool = False
 
 
-@dataclass
+@dataclass(frozen=True)
 class BallPen:
-    """Finished or in-progress pen: a composition of components."""
-    serial: int
-    barrel: Optional[Component] = None
-    tip: Optional[Component] = None
-    cartridge: Optional[Component] = None
-    cap: Optional[Component] = None
-    quality: Quality = Quality.OK
-    packaged: bool = False
+    serial: str
+    assembled_at: datetime
+    barrel: Component
+    tip: Component
+    cartridge: Component
+    cap: Component
+    spring: Component
+    defective: bool = False
 
-    def is_complete(self) -> bool:
-        """Has every component been installed?"""
-        return all([self.barrel, self.tip, self.cartridge, self.cap])
+    def is_complete(self):
+        return all(getattr(self, n) and getattr(self, n).name == n for n in COMPONENT_NAMES)
 
 
-# ---------------------------------------------------------------------------
-# 2. Stations: each step on the line is its own class
-# ---------------------------------------------------------------------------
-
-class Station(ABC):
-    """Abstract base for any station on the line.
-
-    Every concrete station must implement `process`, which takes one item
-    from its input and returns the (possibly transformed) item, or None
-    if the item should be discarded (e.g., failed QC).
-    """
-
-    def __init__(self, name: str, defect_rate: float = 0.0):
+class Station:
+    def __init__(self, name):
         self.name = name
-        self.defect_rate = defect_rate
-        self.processed = 0
-        self.rejected = 0
+        self.processed = self.rejected = 0
 
-    @abstractmethod
     def process(self, item):
-        ...
-
-    def _maybe_defect(self) -> Quality:
-        """Helper: simulate manufacturing variance."""
-        return (
-            Quality.DEFECTIVE
-            if random.random() < self.defect_rate
-            else Quality.OK
-        )
-
-    def log(self, message: str) -> None:
-        print(f"[{self.name:<18}] {message}")
+        # Lists handle zero, one or multiple outputs (such as a tray of parts)
+        # without requiring the next station to special-case None or batches.
+        raise NotImplementedError
 
 
-class ComponentMaker(Station):
-    """Manufactures one type of component (barrels, tips, ...)."""
+class Maker(Station):
+    def __init__(self, name, rate, golden):
+        super().__init__("Make " + name)
+        self.kind, self.defect_rate, self.golden = name, rate, golden
 
-    def __init__(self, component_name: str, defect_rate: float = 0.05):
-        super().__init__(name=f"Make {component_name}", defect_rate=defect_rate)
-        self.component_name = component_name
-        self._counter = 0
-
-    def process(self, _ignored=None) -> Component:
-        self._counter += 1
+    def process(self, batch):
         self.processed += 1
-        part = Component(
-            name=self.component_name,
-            serial=self._counter,
-            quality=self._maybe_defect(),
-        )
-        self.log(f"produced {part.name}#{part.serial} -> {part.quality.name}")
-        return part
+        lot, day = batch
+        return [Component(self.kind, f"{self.kind}-{self.processed}", lot, day,
+                          finish(self.kind, self.golden), random.random() < self.defect_rate)]
 
 
 class QualityControl(Station):
-    """Discards defective components before they reach assembly."""
+    def __init__(self, name, inspection_day=None):
+        super().__init__(name)
+        self.inspection_day = inspection_day
 
-    def process(self, item: Component) -> Optional[Component]:
+    def process(self, item):
         self.processed += 1
-        if item.quality is Quality.DEFECTIVE:
+        if self.inspection_day is not None:
+            bad = (self.inspection_day - item.batch_date).days > 30
+        else:
+            bad = item.defective
+        if bad:
             self.rejected += 1
-            self.log(f"REJECT {item.name}#{item.serial}")
-            return None
-        self.log(f"pass   {item.name}#{item.serial}")
-        return item
+            return []
+        return [item]
 
 
-class AssemblyStation(Station):
-    """Combines four good components into a single pen."""
-
-    def __init__(self, defect_rate: float = 0.02):
-        super().__init__(name="Assembly", defect_rate=defect_rate)
-        self._counter = 0
-
-    def process(self, parts: dict) -> BallPen:
-        self._counter += 1
+class Assembly(Station):
+    def process(self, bins):
+        if not all(bins[n] for n in COMPONENT_NAMES):
+            return []
         self.processed += 1
-        pen = BallPen(
-            serial=self._counter,
-            barrel=parts["barrel"],
-            tip=parts["tip"],
-            cartridge=parts["cartridge"],
-            cap=parts["cap"],
-            quality=self._maybe_defect(),  # assembly itself can fail
-        )
-        self.log(f"assembled Pen#{pen.serial} -> {pen.quality.name}")
-        return pen
-
-
-class FinalInspection(Station):
-    """Final QC: a pen must be complete *and* non-defective."""
-
-    def process(self, pen: BallPen) -> Optional[BallPen]:
-        self.processed += 1
-        if not pen.is_complete() or pen.quality is Quality.DEFECTIVE:
-            self.rejected += 1
-            self.log(f"REJECT Pen#{pen.serial}")
-            return None
-        self.log(f"pass   Pen#{pen.serial}")
-        return pen
+        pen = BallPen(f"P-{self.processed:05}", datetime.now(timezone.utc),
+                      **{n: bins[n].popleft() for n in COMPONENT_NAMES},
+                      defective=random.random() < 0.02)
+        assert pen.is_complete()
+        return [pen]
 
 
 class Packaging(Station):
-    """Wraps the pen — the last step before shipping."""
-
-    def __init__(self):
-        super().__init__(name="Packaging")
-
-    def process(self, pen: BallPen) -> BallPen:
+    def process(self, pen):
         self.processed += 1
-        pen.packaged = True
-        self.log(f"packaged Pen#{pen.serial}")
-        return pen
+        return [pen]
 
-
-# ---------------------------------------------------------------------------
-# 3. The production line: orchestrates the stations
-# ---------------------------------------------------------------------------
 
 class ProductionLine:
-    """Runs the whole line for a target number of pens."""
+    def __init__(self, rate=0.05, golden=False, batch_age=None):
+        if not 0 <= rate <= 1 or (batch_age is not None and batch_age < 0):
+            raise ValueError("Check rate and batch age")
+        today = date.today()
+        self.batch = ("LOT-42", today - timedelta(days=batch_age or 0))
+        self.makers = {n: Maker(n, rate, golden) for n in COMPONENT_NAMES}
+        self.qc = {n: QualityControl("QC " + n, today if batch_age is not None else None)
+                   for n in COMPONENT_NAMES}
+        self.bins = {n: deque() for n in COMPONENT_NAMES}
+        self.assembly = Assembly("Assembly")
+        self.final = QualityControl("Final QC")
+        self.pack = Packaging("Packaging")
+        self.shipped = []
+        self.steps = 0
 
-    COMPONENT_NAMES = ("barrel", "tip", "cartridge", "cap")
+    def step(self):
+        self.steps += 1
+        for n, maker in self.makers.items():
+            if not self.bins[n]:
+                for part in maker.process(self.batch):
+                    self.bins[n].extend(self.qc[n].process(part))
+        for pen in self.assembly.process(self.bins):
+            for good in self.final.process(pen):
+                self.shipped.extend(self.pack.process(good))
 
-    def __init__(self):
-        # One maker + one QC per component
-        self.makers = {n: ComponentMaker(n) for n in self.COMPONENT_NAMES}
-        self.qcs = {n: QualityControl(name=f"QC {n}") for n in self.COMPONENT_NAMES}
-        # Queues hold *good* components waiting for assembly
-        self.bins: dict[str, Deque[Component]] = {
-            n: deque() for n in self.COMPONENT_NAMES
-        }
-        self.assembly = AssemblyStation()
-        self.final_qc = FinalInspection(name="Final QC")
-        self.packaging = Packaging()
-        self.shipped: List[BallPen] = []
+    def run(self, target=5, max_attempts=1000):
+        for _ in range(max_attempts):
+            if len(self.shipped) >= target:
+                break
+            self.step()
+        if len(self.shipped) < target:
+            raise TimeoutError("Work order incomplete at attempt limit")
+        return self.shipped
 
-    # -- internal helpers ----------------------------------------------------
-
-    def _refill_bins(self) -> None:
-        """Make + inspect components until each bin has at least one."""
-        for name in self.COMPONENT_NAMES:
-            while not self.bins[name]:
-                raw = self.makers[name].process()
-                inspected = self.qcs[name].process(raw)
-                if inspected is not None:
-                    self.bins[name].append(inspected)
-
-    def _assemble_one(self) -> Optional[BallPen]:
-        parts = {n: self.bins[n].popleft() for n in self.COMPONENT_NAMES}
-        pen = self.assembly.process(parts)
-        pen = self.final_qc.process(pen)
-        if pen is None:
-            return None
-        return self.packaging.process(pen)
-
-    # -- public API ----------------------------------------------------------
-
-    def run(self, target: int) -> None:
-        """Produce `target` shippable pens."""
-        print(f"\n=== Starting production: target = {target} pens ===\n")
-        while len(self.shipped) < target:
-            self._refill_bins()
-            pen = self._assemble_one()
-            if pen is not None:
-                self.shipped.append(pen)
-        self._report()
-
-    def _report(self) -> None:
-        print("\n=== Production report ===")
-        all_stations: list[Station] = [
-            *self.makers.values(),
-            *self.qcs.values(),
-            self.assembly,
-            self.final_qc,
-            self.packaging,
-        ]
-        for s in all_stations:
-            print(
-                f"{s.name:<18} processed={s.processed:<4} rejected={s.rejected}"
-            )
-        print(f"\nShipped pens: {len(self.shipped)}")
+    def report(self):
+        for station in [*self.makers.values(), *self.qc.values(), self.assembly, self.final, self.pack]:
+            print(f"{station.name:18} processed={station.processed} rejected={station.rejected}")
+        print("Shipped pens:", len(self.shipped))
+        if self.shipped:
+            print("Components per shipment:", sum(m.processed for m in self.makers.values()) / len(self.shipped))
+            print("Barrel finish:", self.shipped[0].barrel.color)
 
 
-# ---------------------------------------------------------------------------
-# 4. Entry point
-# ---------------------------------------------------------------------------
+def recall(pens, start, end, lot):
+    return [p.serial for p in pens if start <= p.assembled_at < end and p.barrel.lot == lot]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--target", type=int, default=5)
+    parser.add_argument("--rate", type=float, default=0.05)
+    parser.add_argument("--golden", action="store_true")
+    parser.add_argument("--batch-age", type=int)
+    args = parser.parse_args()
+    random.seed(args.seed)
+    line = ProductionLine(args.rate, args.golden, args.batch_age)
+    try:
+        line.run(args.target)
+    finally:
+        line.report()
+
 
 if __name__ == "__main__":
-    random.seed(42)  # reproducible classroom output
-    ProductionLine().run(target=5)
+    main()
