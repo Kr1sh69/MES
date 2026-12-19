@@ -1,0 +1,2 @@
+Counter({'frame': 260, 'shipped': 10, 'rejected': 6}) shipped/frame 0.038461538461538464
+Counter({'frame': 150, 'shipped': 12, 'rejected': 6}) shipped/frame 0.08

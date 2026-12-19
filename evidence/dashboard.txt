@@ -1,0 +1,14 @@
+A · Temperature (°C) {'Time': (900, 1797704433000), 'Value': (900, 49.46)}
+A · Parts produced {'Time': (900, 1797704433000), 'Value': (900, 156)}
+A · State history {'Time': (900, 1797704433000), 'Value': (900, 'Unscheduled Downtime')}
+A · Seconds by state (15 minutes) {'Productive': (1, 432), 'Standby': (1, 185), 'Unscheduled Downtime': (1, 283)}
+B · State history {'Time': (900, 1797704433000), 'Value': (900, 'Productive')}
+A · Motor power (kW) {'Time': (900, 1797704433000), 'Value': (900, 0.4)}
+A · Productive seconds (5 minutes) {'_value': (1, 144)}
+2 Counter({'Productive': 432, 'Unscheduled Downtime': 283, 'Standby': 185}) last 300 Counter({'Productive': 144, 'Unscheduled Downtime': 98, 'Standby': 58})
+longest unplanned 5
+Downtime starts at Unix second 1797703616
+4 Counter({'Productive': 773, 'Standby': 84, 'Unscheduled Downtime': 43}) last 300 Counter({'Productive': 265, 'Standby': 21, 'Unscheduled Downtime': 14})
+longest unplanned 2
+Downtime starts at Unix second 1797703778
+Window ending at Unix second 1797704434

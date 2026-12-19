@@ -1,0 +1,369 @@
+{
+  "title": "Pen assembly | E10 monitoring",
+  "uid": "pens",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "A · Temperature (°C)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pendb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "decimals": 1,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pendb"
+          },
+          "query": "from(bucket: \"factory\")\n  |> range(start: -15m)\n  |> filter(fn: (r) => r._measurement == \"machine\" and r.line == \"A\" and r._field == \"temperature\")\n  |> keep(columns: [\"_time\",\"_value\"])"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "A · Parts produced",
+      "type": "stat",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pendb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 5,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pendb"
+          },
+          "query": "from(bucket: \"factory\")\n  |> range(start: -15m)\n  |> filter(fn: (r) => r._measurement == \"machine\" and r.line == \"A\" and r._field == \"parts_total\")\n  |> keep(columns: [\"_time\",\"_value\"])"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "A · State history",
+      "type": "state-timeline",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pendb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Standby": {
+                  "text": "Standby",
+                  "color": "blue",
+                  "index": 0
+                },
+                "Productive": {
+                  "text": "Productive",
+                  "color": "green",
+                  "index": 1
+                },
+                "Unscheduled Downtime": {
+                  "text": "Unscheduled Downtime",
+                  "color": "red",
+                  "index": 2
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "auto",
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pendb"
+          },
+          "query": "from(bucket: \"factory\")\n  |> range(start: -15m)\n  |> filter(fn: (r) => r._measurement == \"machine\" and r.line == \"A\" and r._field == \"state\")\n  |> keep(columns: [\"_time\",\"_value\"])"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "A · Seconds by state (15 minutes)",
+      "type": "piechart",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pendb"
+      },
+      "gridPos": {
+        "x": 17,
+        "y": 0,
+        "w": 7,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "displayLabels": [
+          "percent"
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pendb"
+          },
+          "query": "from(bucket: \"factory\")\n  |> range(start: -15m)\n  |> filter(fn: (r) => r._measurement == \"machine\" and r.line == \"A\" and r._field == \"state\")\n  |> duplicate(column: \"_value\", as: \"state\")\n  |> group(columns: [\"state\"])\n  |> count(column: \"_value\")\n  |> keep(columns: [\"state\",\"_value\"])\n  |> group()\n  |> map(fn: (r) => ({r with row: \"seconds\"}))\n  |> pivot(rowKey:[\"row\"], columnKey:[\"state\"], valueColumn:\"_value\")\n  |> drop(columns:[\"row\"])"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "B · State history",
+      "type": "state-timeline",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pendb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Standby": {
+                  "text": "Standby",
+                  "color": "blue",
+                  "index": 0
+                },
+                "Productive": {
+                  "text": "Productive",
+                  "color": "green",
+                  "index": 1
+                },
+                "Unscheduled Downtime": {
+                  "text": "Unscheduled Downtime",
+                  "color": "red",
+                  "index": 2
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "auto",
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pendb"
+          },
+          "query": "from(bucket: \"factory\")\n  |> range(start: -15m)\n  |> filter(fn: (r) => r._measurement == \"machine\" and r.line == \"B\" and r._field == \"state\")\n  |> keep(columns: [\"_time\",\"_value\"])"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "A · Motor power (kW)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pendb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "decimals": 1,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "pointSize": 4
+          },
+          "unit": "kwatt"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pendb"
+          },
+          "query": "from(bucket: \"factory\")\n  |> range(start: -15m)\n  |> filter(fn: (r) => r._measurement == \"machine\" and r.line == \"A\" and r._field == \"power_kw\")\n  |> keep(columns: [\"_time\",\"_value\"])"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "A · Productive seconds (5 minutes)",
+      "type": "stat",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pendb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pendb"
+          },
+          "query": "from(bucket: \"factory\")\n  |> range(start: -5m)\n  |> filter(fn: (r) => r._measurement == \"machine\" and r.line == \"A\" and r._field == \"state\")\n  |> map(fn: (r) => ({r with _value: if r._value == \"Productive\" then 1 else 0}))\n  |> sum()\n  |> keep(columns: [\"_value\"])"
+        }
+      ]
+    }
+  ]
+}

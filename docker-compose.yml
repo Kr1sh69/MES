@@ -1,0 +1,97 @@
+name: penlab
+services:
+  influxdb:
+    image: influxdb:2.7.11
+    environment:
+      INFLUXD_REPORTING_DISABLED: 'true'
+    volumes:
+    - metrics2:/var/lib/influxdb2
+    - config2:/etc/influxdb2
+  setup:
+    image: python:3.12-slim
+    working_dir: /app
+    user: 0:0
+    command:
+    - python
+    - -B
+    - setup_db.py
+    depends_on:
+    - influxdb
+    environment:
+      INFLUX_URL: http://influxdb:8086
+    volumes:
+    - ./setup_db.py:/app/setup_db.py:ro
+    - ./config.py:/app/config.py:ro
+    - admin:/keys
+    - reader:/keys/read
+    - writer:/keys/write
+  grafana:
+    image: grafana/grafana:11.6.0
+    environment:
+      INFLUX_URL: http://influxdb:8086
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: 'true'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_PLUGINS_DISABLE_PLUGINS: grafana-lokiexplore-app
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/line.json
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - export INFLUX_TOKEN=$$(cat /read/token) && exec /run.sh
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    ports:
+    - 127.0.0.1:3100:3000
+    volumes:
+    - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    - reader:/read:ro
+  producer:
+    image: python:3.12-slim
+    user: 10001:10001
+    working_dir: /app
+    command:
+    - python
+    - -B
+    - producer.py
+    - --history
+    - '900'
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      INFLUX_URL: http://influxdb:8086
+    volumes:
+    - ./config.py:/app/config.py:ro
+    - ./producer.py:/app/producer.py:ro
+    - ./producer_B.py:/app/producer_B.py:ro
+    - writer:/write:ro
+  producer_b:
+    image: python:3.12-slim
+    user: 10001:10001
+    working_dir: /app
+    command:
+    - python
+    - -B
+    - producer_B.py
+    - --history
+    - '900'
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      INFLUX_URL: http://influxdb:8086
+    volumes:
+    - ./config.py:/app/config.py:ro
+    - ./producer.py:/app/producer.py:ro
+    - ./producer_B.py:/app/producer_B.py:ro
+    - writer:/write:ro
+volumes:
+  metrics2: null
+  config2: null
+  admin: null
+  reader: null
+  writer: null

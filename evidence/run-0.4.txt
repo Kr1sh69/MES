@@ -1,0 +1,16 @@
+Make barrel        processed=7 rejected=0
+Make tip           processed=8 rejected=0
+Make cartridge     processed=12 rejected=0
+Make cap           processed=21 rejected=0
+Make spring        processed=10 rejected=0
+QC barrel          processed=7 rejected=1
+QC tip             processed=8 rejected=2
+QC cartridge       processed=12 rejected=6
+QC cap             processed=21 rejected=15
+QC spring          processed=10 rejected=4
+Assembly           processed=6 rejected=0
+Final QC           processed=6 rejected=1
+Packaging          processed=5 rejected=0
+Shipped pens: 5
+Components per shipment: 11.6
+Barrel finish: #e9b644
