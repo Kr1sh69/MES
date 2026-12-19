@@ -1,0 +1,15 @@
+
+=== Production report ===
+Make barrel        processed=5    rejected=0
+Make tip           processed=5    rejected=0
+Make cartridge     processed=5    rejected=0
+Make cap           processed=9    rejected=0
+QC barrel          processed=5    rejected=0
+QC tip             processed=5    rejected=0
+QC cartridge       processed=5    rejected=0
+QC cap             processed=9    rejected=4
+Assembly           processed=5    rejected=0
+Final QC           processed=5    rejected=0
+Packaging          processed=5    rejected=0
+
+Shipped pens: 5
